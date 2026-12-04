@@ -35,7 +35,7 @@ export class ServicesController {
   }
 
   async update(req: Request, res: Response) {
-    const paramsSchema = z.object({ id: z.string().uuid() });
+    const paramsSchema = z.object({ id: z.uuid() });
     const bodySchema = z.object({
       title: z.string().optional(),
       description: z.string().optional(),
@@ -53,7 +53,7 @@ export class ServicesController {
   }
 
   async delete(req: Request, res: Response) {
-    const paramsSchema = z.object({ id: z.string().uuid() });
+    const paramsSchema = z.object({ id: z.uuid() });
     const { id } = paramsSchema.parse(req.params);
 
     const softDeleteService = new SoftDeleteService();
