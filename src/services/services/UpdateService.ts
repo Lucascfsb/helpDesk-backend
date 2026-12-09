@@ -7,10 +7,18 @@ interface Request {
   description?: string;
   category?: string;
   price?: number;
+  isActive?: boolean;
 }
 
 export class UpdateService {
-  async execute({ id, title, description, category, price }: Request) {
+  async execute({
+    id,
+    title,
+    description,
+    category,
+    price,
+    isActive,
+  }: Request) {
     const service = await prisma.service.findUnique({ where: { id } });
 
     if (!service) {
@@ -19,7 +27,7 @@ export class UpdateService {
 
     return prisma.service.update({
       where: { id },
-      data: { title, description, category, price },
+      data: { title, description, category, price, isActive },
     });
   }
 }
