@@ -12,7 +12,7 @@ export class TicketsController {
       title: z.string().min(1),
       description: z.string().optional(),
       scheduledAt: z.iso.datetime(),
-      technicianId: z.uuid(),
+      technicianId: z.uuid().optional(),
       serviceIds: z.array(z.uuid()).min(1),
     });
 
