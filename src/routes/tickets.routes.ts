@@ -12,9 +12,23 @@ ticketsRoutes.post("/", verifyUserRole(["CUSTOMER"]), ticketsController.create);
 
 ticketsRoutes.get("/", ticketsController.index);
 
-ticketsRoutes.post("/:id/services", ticketsController.addService);
-ticketsRoutes.patch("/:id/services", ticketsController.addService);
+ticketsRoutes.get("/:id", ticketsController.show);
 
-ticketsRoutes.patch("/:id/status", ticketsController.updateStatus);
+ticketsRoutes.post(
+  "/:id/services",
+  verifyUserRole(["ADMIN", "TECHNICIAN"]),
+  ticketsController.addService,
+);
+ticketsRoutes.patch(
+  "/:id/services",
+  verifyUserRole(["ADMIN", "TECHNICIAN"]),
+  ticketsController.addService,
+);
+
+ticketsRoutes.patch(
+  "/:id/status",
+  verifyUserRole(["ADMIN", "TECHNICIAN"]),
+  ticketsController.updateStatus,
+);
 
 export { ticketsRoutes };

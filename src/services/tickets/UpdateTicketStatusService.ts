@@ -9,6 +9,12 @@ interface Request {
   userRole: string;
 }
 
+const ALLOWED_TRANSITIONS: Record<TicketStatus, TicketStatus[]> = {
+  OPEN: ["IN_PROGRESS", "CLOSED"],
+  IN_PROGRESS: ["CLOSED"],
+  CLOSED: [],
+};
+
 export class UpdateTicketStatusService {
   async execute({ ticketId, status, userId, userRole }: Request) {
     const ticket = await prisma.ticket.findUnique({
@@ -26,9 +32,30 @@ export class UpdateTicketStatusService {
       );
     }
 
+    if (
+      ticket.status !== status &&
+      !ALLOWED_TRANSITIONS[ticket.status].includes(status)
+    ) {
+      throw new AppError(
+        `Transição de status inválida de ${ticket.status} para ${status}.`,
+        400,
+      );
+    }
+
     const updatedTicket = await prisma.ticket.update({
       where: { id: ticketId },
       data: { status },
+      include: {
+        customer: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        technician: {
+          select: { id: true, name: true, email: true, avatarUrl: true },
+        },
+        services: {
+          include: { service: true },
+        },
+      },
     });
 
     return updatedTicket;
