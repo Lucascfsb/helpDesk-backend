@@ -3,6 +3,13 @@ import { hash } from "bcryptjs";
 import { app } from "@/app";
 import { prisma } from "@/database/prisma";
 
+function futureIsoAtUtcHour(utcHour: number, daysAhead = 2): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() + daysAhead);
+  d.setUTCHours(utcHour, 0, 0, 0);
+  return d.toISOString();
+}
+
 describe("Módulo de Chamados (Tickets)", () => {
   let adminToken: string;
   let technicianToken: string;
@@ -11,6 +18,10 @@ describe("Módulo de Chamados (Tickets)", () => {
   let technicianId: string;
   let serviceId: string;
   let ticketId: string;
+
+  const validSlotIso = futureIsoAtUtcHour(12); // 09:00 em America/Sao_Paulo
+  const secondaryValidSlotIso = futureIsoAtUtcHour(14); // 11:00 em America/Sao_Paulo
+  const unavailableSlotIso = futureIsoAtUtcHour(6); // 03:00 em America/Sao_Paulo
 
   beforeAll(async () => {
     await prisma.ticketService.deleteMany();
@@ -40,6 +51,7 @@ describe("Módulo de Chamados (Tickets)", () => {
         name: "Técnico Responsável",
         email: "tech.ticket@teste.com",
         password: passwordHash,
+        availableHours: ["08:00", "09:00", "11:00"],
         role: "TECHNICIAN",
       },
     });
@@ -90,7 +102,7 @@ describe("Módulo de Chamados (Tickets)", () => {
       .send({
         title: "Formatação Urgente",
         description: "Lentidão geral no sistema",
-        scheduledAt: "2026-10-15T09:00:00.000Z",
+        scheduledAt: validSlotIso,
         technicianId,
         serviceIds: [serviceId],
       });
@@ -107,7 +119,7 @@ describe("Módulo de Chamados (Tickets)", () => {
       .set("Authorization", `Bearer ${technicianToken}`)
       .send({
         title: "Criado pelo Técnico",
-        scheduledAt: "2026-10-15T09:00:00.000Z",
+        scheduledAt: secondaryValidSlotIso,
         technicianId,
         serviceIds: [serviceId],
       });
@@ -125,7 +137,7 @@ describe("Módulo de Chamados (Tickets)", () => {
     expect(response.body[0].id).toBe(ticketId);
   });
 
-  it("Técnico deve alterar o status do chamado para IN_PROGRESS e CLOSED", async () => {
+  it("Técnico deve alterar o status do chamado para IN_PROGRESS", async () => {
     const response = await request(app)
       .patch(`/tickets/${ticketId}/status`)
       .set("Authorization", `Bearer ${technicianToken}`)
@@ -160,7 +172,7 @@ describe("Módulo de Chamados (Tickets)", () => {
       .set("Authorization", `Bearer ${customerToken}`)
       .send({
         title: "Sem Técnico",
-        scheduledAt: "2026-10-15T09:00:00.000Z",
+        scheduledAt: secondaryValidSlotIso,
         technicianId: "00000000-0000-0000-0000-000000000000",
         serviceIds: [serviceId],
       });
@@ -192,7 +204,7 @@ describe("Módulo de Chamados (Tickets)", () => {
       .set("Authorization", `Bearer ${customerToken}`)
       .send({
         title: "Chamado Serviço Inexistente",
-        scheduledAt: "2026-10-15T09:00:00.000Z",
+        scheduledAt: secondaryValidSlotIso,
         technicianId,
         serviceIds: ["00000000-0000-0000-0000-000000000000"],
       });
@@ -207,5 +219,111 @@ describe("Módulo de Chamados (Tickets)", () => {
       .send({ serviceIds: ["00000000-0000-0000-0000-000000000000"] });
 
     expect(response.status).toBe(400);
+  });
+
+  it("Não deve criar chamado quando nenhum técnico está disponível no bloco de 1h (409)", async () => {
+    const response = await request(app)
+      .post("/tickets")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .send({
+        title: "Horário sem técnico",
+        description: "03:00 em America/Sao_Paulo",
+        scheduledAt: unavailableSlotIso,
+        serviceIds: [serviceId],
+      });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("Não deve criar chamado conflitante no mesmo bloco de 1h para o mesmo técnico (409)", async () => {
+    const response = await request(app)
+      .post("/tickets")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .send({
+        title: "Conflito no mesmo bloco",
+        scheduledAt: validSlotIso,
+        technicianId,
+        serviceIds: [serviceId],
+      });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("Não deve criar chamado nem adicionar serviço quando o serviço estiver inativo (400)", async () => {
+    const inactiveServiceRes = await request(app)
+      .post("/services")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        title: "Serviço Desativado",
+        category: "Software",
+        price: 80,
+      });
+
+    const inactiveServiceId = inactiveServiceRes.body.id;
+
+    await request(app)
+      .delete(`/services/${inactiveServiceId}`)
+      .set("Authorization", `Bearer ${adminToken}`);
+
+    const createRes = await request(app)
+      .post("/tickets")
+      .set("Authorization", `Bearer ${customerToken}`)
+      .send({
+        title: "Chamado com serviço inativo",
+        scheduledAt: secondaryValidSlotIso,
+        technicianId,
+        serviceIds: [inactiveServiceId],
+      });
+
+    expect(createRes.status).toBe(400);
+
+    const addRes = await request(app)
+      .patch(`/tickets/${ticketId}/services`)
+      .set("Authorization", `Bearer ${technicianToken}`)
+      .send({ serviceIds: [inactiveServiceId] });
+
+    expect(addRes.status).toBe(400);
+  });
+
+  it("Não deve adicionar serviço duplicado ao mesmo chamado (400)", async () => {
+    const response = await request(app)
+      .patch(`/tickets/${ticketId}/services`)
+      .set("Authorization", `Bearer ${technicianToken}`)
+      .send({ serviceIds: [serviceId] });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("Não deve alterar status nem adicionar serviço em chamado CLOSED (400)", async () => {
+    const closeRes = await request(app)
+      .patch(`/tickets/${ticketId}/status`)
+      .set("Authorization", `Bearer ${technicianToken}`)
+      .send({ status: "CLOSED" });
+
+    expect(closeRes.status).toBe(200);
+    expect(closeRes.body.status).toBe("CLOSED");
+
+    const reopenRes = await request(app)
+      .patch(`/tickets/${ticketId}/status`)
+      .set("Authorization", `Bearer ${technicianToken}`)
+      .send({ status: "IN_PROGRESS" });
+
+    expect(reopenRes.status).toBe(400);
+
+    const anotherServiceRes = await request(app)
+      .post("/services")
+      .set("Authorization", `Bearer ${adminToken}`)
+      .send({
+        title: "Backup em Nuvem",
+        category: "Redes",
+        price: 90,
+      });
+
+    const addAfterCloseRes = await request(app)
+      .patch(`/tickets/${ticketId}/services`)
+      .set("Authorization", `Bearer ${technicianToken}`)
+      .send({ serviceIds: [anotherServiceRes.body.id] });
+
+    expect(addAfterCloseRes.status).toBe(400);
   });
 });
