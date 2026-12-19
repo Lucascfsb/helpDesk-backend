@@ -11,7 +11,7 @@ RUN npm ci --ignore-scripts
 COPY . .
 
 ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
-RUN npx prisma generate && npm run build
+RUN npx prisma generate && npm run build && ls -la build
 
 EXPOSE 3333
 
