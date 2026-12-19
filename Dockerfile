@@ -3,18 +3,13 @@ FROM node:20-alpine
 WORKDIR /app
 
 COPY package*.json ./
-COPY prisma ./prisma/
-
-RUN npm install
+RUN npm ci
 
 COPY . .
 
-ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db" 
-# Valor fictício
-
-RUN npx prisma generate
-RUN npm run build
+ENV DATABASE_URL="postgresql://user:pass@localhost:5432/db"
+RUN npx prisma generate && npm run build
 
 EXPOSE 3333
 
-CMD ["npm", "run", "dev"]
+CMD ["sh", "-c", "npx prisma migrate deploy && npm start"]
